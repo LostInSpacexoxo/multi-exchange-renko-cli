@@ -83,7 +83,9 @@ test("CSV quotes cells, neutralizes formulas and preserves embedded quotes", () 
 });
 test("startup rejects credentials and unconfirmed live requests without echoing arguments", () => {
   const run = (...args: string[]) =>
-    spawnSync(process.execPath, ["--import", "tsx", "src/cli.ts", ...args], { encoding: "utf8" });
+    spawnSync(process.execPath, [join(import.meta.dirname, "../src/cli.js"), ...args], {
+      encoding: "utf8",
+    });
   const bad = run("execute", "--api-key=should-never-print");
   assert.equal(bad.status, 1);
   assert.doesNotMatch(bad.stderr, /should-never-print/);

@@ -23,10 +23,11 @@
     "typecheck": "tsc --noEmit -p tsconfig.check.json",
     "build": "tsc",
     "lint": "biome check src test scripts",
-    "test": "tsx --test test/*.test.ts",
-    "test:live": "tsx scripts/live.ts",
+    "test": "npm run build:checks && node --test .check/test/*.test.js",
+    "test:live": "npm run build:checks && node .check/scripts/live.js",
     "verify:package": "node scripts/verify.mjs",
-    "prepare": "npm run build"
+    "prepare": "npm run build",
+    "build:checks": "tsc -p tsconfig.check.json --outDir .check --declaration false"
   },
   "dependencies": {
     "@siebly/htx-api": "1.2.1",
@@ -44,8 +45,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
     "@types/node": "^24.19.5",
-    "axios": "^1.21.1",
-    "tsx": "^4.23.16",
+    "axios": "1.21.1",
     "typescript": "5.9"
   }
 }
