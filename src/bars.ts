@@ -179,18 +179,36 @@ export function buildBars(points: Point[], settings: Settings, prior?: State) {
   return { bars, state };
 }
 
-export function signals(bars: Bar[]) {
-  return bars
-    .filter((b) => b.reversal)
-    .map((b) => ({
-      time: b.time,
-      id: b.id,
-      price: b.close,
-      side: ((b.direction === "up") !== !!b.strength ? "buy" : "sell") as "buy" | "sell",
-      run: bars.findLast((x) => x.time === b.time && x.id === b.id)?.run ?? 1,
-    }));
+export interface Signal {
+  time: number;
+  id: string;
+  price: number;
+  side: "buy" | "sell";
+  run: number;
 }
-export type Signal = ReturnType<typeof signals>[number];
+export function signals(bars: Bar[]): Signal[] {
+  const result: Signal[] = [];
+  for (const bar of bars) {
+    if (bar.reversal) {
+      // A Kagi leg closes on confirmation of the opposite direction.
+      const buy = bar.strength ? bar.direction === "down" : bar.direction === "up";
+      result.push({
+        time: bar.time,
+        id: bar.id,
+        price: bar.close,
+        side: buy ? "buy" : "sell",
+        run: bar.run,
+      });
+    } else {
+      const current = result.at(-1);
+      if (current && current.id === bar.id && current.time === bar.time) {
+        current.run = bar.run;
+        current.price = bar.close;
+      }
+    }
+  }
+  return result;
+}
 export function agreement(latest: Record<string, Signal | undefined>) {
   const result: { buy: string[]; sell: string[] } = { buy: [], sell: [] };
   for (const [venue, s] of Object.entries(latest)) if (s) result[s.side].push(venue);
