@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -156,6 +156,19 @@ function reserve(db: DatabaseSync, plans: Plan[], owners: string[], live: boolea
   });
 }
 
+// Bind acknowledged IDs to the original credential, venue and symbol. The
+// local journal receipt is separate from all exchange signing handled by SDKs.
+function receipt(
+  identity: ReturnType<typeof credentials>,
+  id: string,
+  symbol: string,
+  orderId: string,
+) {
+  return createHmac("sha256", identity.auth.apiSecret)
+    .update(JSON.stringify(["renko-order", identity.owner, id, symbol, orderId]))
+    .digest("hex");
+}
+
 export async function execute(input: OrderRequest[], options: Options = {}) {
   const requests = structuredClone(input);
   const live = checkOptions(options);
@@ -185,23 +198,28 @@ export async function execute(input: OrderRequest[], options: Options = {}) {
       status: live ? "reserved" : "dry-run",
     }));
     if (!live) return rows;
-    const update = db.prepare("UPDATE orders SET status=?, exchange_id=? WHERE id=?");
+    const update = db.prepare("UPDATE orders SET status=?, exchange_id=?, owner=? WHERE id=?");
     let stopped = false;
     for (const [i, p] of plans.entries()) {
       const row = rows[i];
       if (stopped) {
         row.status = "unsent";
-        update.run(row.status, null, row.id);
+        update.run(row.status, null, identities[i].owner, row.id);
         continue;
       }
       try {
         const r = await submit(p, identities[i]);
         row.status = r.status;
-        update.run(row.status, r.orderId, row.id);
+        update.run(
+          row.status,
+          r.orderId,
+          receipt(identities[i], row.id, p.symbol, r.orderId),
+          row.id,
+        );
       } catch {
         stopped = true;
         row.status = "unknown";
-        update.run(row.status, null, row.id);
+        update.run(row.status, null, identities[i].owner, row.id);
       }
     }
     return rows;
@@ -223,7 +241,8 @@ export async function cancelOwned(id: string, options: Options = {}) {
       const venue = row.venue as Venue;
       const identity = live ? credentials(venue) : undefined;
       if (identity) {
-        if (identity.owner !== row.owner) throw new UserError("Credential mismatch");
+        if (receipt(identity, id, String(row.symbol), String(row.exchange_id)) !== row.owner)
+          throw new UserError("Credential mismatch");
         db.prepare("UPDATE orders SET status='cancel_pending' WHERE id=?").run(id);
       }
       return {

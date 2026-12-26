@@ -3,6 +3,7 @@ import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { buildBars } from "../src/bars.js";
 import { cancelOwned, execute, planOrder } from "../src/orders.js";
@@ -94,11 +95,36 @@ function verify(venue: Venue, req: Request, placing: boolean) {
     ? JSON.parse(body)
     : Object.fromEntries(new URLSearchParams(body));
   const query = new URL(url, "http://localhost").searchParams;
+  if (placing) {
+    const order =
+      payload.action?.orders?.[0] ?? payload.order_configuration?.limit_limit_gtc ?? payload;
+    assert.equal(
+      String(order.price ?? order.px ?? order.p ?? order.limit_price ?? query.get("price")),
+      "90",
+    );
+    assert.equal(
+      String(
+        order.quantity ??
+          order.qty ??
+          order.base_size ??
+          order.size ??
+          order.s ??
+          order.sz ??
+          order.volume ??
+          order.amount ??
+          query.get("quantity"),
+      ),
+      "0.123",
+    );
+  } else {
+    assert.ok(url.includes(orderId) || body.includes(orderId));
+  }
   switch (venue) {
     case "binance":
       assert.ok(query.get("signature") || payload.signature);
       if (placing)
         assert.match(query.get("newClientOrderId") ?? payload.newClientOrderId, /^x-C5MUFJUJ/);
+      else assert.ok(!query.has("newClientOrderId") && !payload.newClientOrderId);
       break;
     case "bitget":
       assert.ok(h["access-sign"]);
@@ -122,7 +148,7 @@ function verify(venue: Venue, req: Request, placing: boolean) {
       if (placing) {
         assert.equal(payload.channel_code, "AA8568bd0c");
         assert.match(payload["client-order-id"], /^AA8568bd0c/);
-      }
+      } else assert.equal(payload.channel_code, undefined);
       break;
     case "hyperliquid":
       assert.ok(payload.signature?.r);
@@ -131,6 +157,7 @@ function verify(venue: Venue, req: Request, placing: boolean) {
           b: "0x72f1ad41b790228c4bc4c08eb1e007bf6e4448c2",
           f: 100,
         });
+      else assert.equal(payload.action.builder, undefined);
       break;
     case "kraken":
       assert.ok(h["api-sign"]);
@@ -269,4 +296,17 @@ test("first leg transport failure leaves second unsent", async (t) => {
     ["unknown", "unsent"],
   );
   assert.equal(http.calls.filter((r) => r.method === "POST").length, 1);
+});
+test("an edited exchange ID cannot redirect an owned cancellation", async (t) => {
+  const http = await setup(t);
+  fake("binance");
+  http.reply((r) => (r.method === "GET" ? fixtures.binance[2] : responses.binance[0]));
+  const [row] = await execute([request("binance")], live);
+  const db = new DatabaseSync(
+    join(String(process.env.HOME), ".multi-exchange-renko", "orders.sqlite"),
+  );
+  db.prepare("UPDATE orders SET exchange_id='999' WHERE id=?").run(row.id);
+  db.close();
+  await assert.rejects(cancelOwned(row.id, live), /mismatch/);
+  assert.equal(http.calls.length, 2);
 });
