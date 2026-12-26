@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { venues } from "../src/clients.js";
 import { fetchMarket, fetchMarkets, fetchRules, symbolFor } from "../src/market.js";
+import { venues } from "../src/venues.js";
 import { fixtures, ts } from "./fixtures.js";
 import { info, server } from "./server.js";
 

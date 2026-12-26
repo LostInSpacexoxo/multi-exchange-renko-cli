@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { buildBars } from "../src/bars.js";
-import { type Venue, venues } from "../src/clients.js";
 import { cancelOwned, execute, planOrder } from "../src/orders.js";
+import { type Venue, venues } from "../src/venues.js";
 import { fixtures } from "./fixtures.js";
 import { info, type Request, server } from "./server.js";
 

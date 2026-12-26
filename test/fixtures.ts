@@ -1,4 +1,4 @@
-import type { Venue } from "../src/clients.js";
+import type { Venue } from "../src/venues.js";
 import { meta } from "./server.js";
 export const ts = 1700000040000,
   sec = ts / 1000,

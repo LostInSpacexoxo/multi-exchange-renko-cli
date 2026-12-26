@@ -1,5 +1,5 @@
-import { venues } from "../src/clients.js";
 import { fetchMarket, fetchRules } from "../src/market.js";
+import { venues } from "../src/venues.js";
 
 if (process.env.RUN_LIVE_TESTS !== "1") {
   console.error("Set RUN_LIVE_TESTS=1 to request public market data.");

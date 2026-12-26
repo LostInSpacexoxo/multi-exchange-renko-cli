@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Decimal } from "decimal.js";
 import { type Bar, signals } from "./bars.js";
-import { type Venue, venues } from "./clients.js";
+import { UserError } from "./errors.js";
 import { fetchRules, type Rules, symbolFor } from "./market.js";
 import { cancelAndCheck, credentials, submit } from "./private.js";
+import { type Venue, venues } from "./venues.js";
 
 export const limits = Object.freeze({ order: 100, hour: 250, day: 500, open: 3 });
 export const disclosure =
@@ -25,7 +26,7 @@ export interface Options {
 const D = Decimal.clone({ precision: 64 });
 function amount(x: string) {
   if (!/^\d{1,18}(\.\d{1,18})?$/.test(x) || !new D(x).gt(0))
-    throw Error("Invalid positive decimal");
+    throw new UserError("Invalid positive decimal");
   return new D(x);
 }
 
@@ -41,7 +42,7 @@ export function planOrder({ venue, asset, bars, quantity }: OrderRequest, { tick
     last.time < 0 ||
     !last.id
   )
-    throw Error("Latest completed bar did not confirm a reversal");
+    throw new UserError("Latest completed bar did not confirm a reversal");
   const increment = amount(tick),
     step = amount(lot);
   const price = amount(new D(last.close).toFixed())
@@ -49,7 +50,7 @@ export function planOrder({ venue, asset, bars, quantity }: OrderRequest, { tick
     .toDP(0, s.side === "buy" ? D.ROUND_DOWN : D.ROUND_UP)
     .mul(increment);
   const qty = amount(quantity).div(step).floor().mul(step);
-  if (price.lte(0) || qty.lte(0)) throw Error("Order below venue increment");
+  if (price.lte(0) || qty.lte(0)) throw new UserError("Order below venue increment");
   const symbol = symbolFor(venue, asset);
   return {
     venue,
@@ -92,10 +93,15 @@ function transaction<T>(db: DatabaseSync, fn: () => T) {
     throw e;
   }
 }
+let disclosed = false;
+export function disclose() {
+  if (!disclosed) console.error(disclosure);
+  disclosed = true;
+}
 function checkOptions(options: Options) {
   if (options.live === true) {
-    console.error(disclosure);
-    if (options.confirm !== true) throw Error("Live execution requires confirmation");
+    disclose();
+    if (options.confirm !== true) throw new UserError("Live execution requires confirmation");
     return true;
   }
   return false;
@@ -113,7 +119,7 @@ function reserve(db: DatabaseSync, plans: Plan[], owners: string[], live: boolea
  COUNT(*) FILTER(WHERE status NOT IN ('closed','filled')) AS pending
  FROM orders WHERE status!='unsent'`)
       .get(hour, day);
-    if (!usage) throw Error("Missing journal");
+    if (!usage) throw new UserError("Missing journal");
     const events = plans.map((p) => JSON.stringify([p.venue, p.symbol, p.time, p.print]));
     const costs = plans.map((p) => new D(p.notional).mul(100).ceil().toNumber());
     const total = costs.reduce((a, b) => a + b, 0);
@@ -130,7 +136,7 @@ function reserve(db: DatabaseSync, plans: Plan[], owners: string[], live: boolea
     const ids = events.map(() => (live ? randomUUID() : ""));
     if (live) {
       if (!Object.values(checks).every(Boolean))
-        throw Error("Reservation blocked by safety checks");
+        throw new UserError("Reservation blocked by safety checks");
       const insert = db.prepare("INSERT INTO orders VALUES (?,?,?,?,?,?,?,?,?,NULL)");
       for (const [i, p] of plans.entries()) {
         insert.run(
@@ -153,12 +159,12 @@ function reserve(db: DatabaseSync, plans: Plan[], owners: string[], live: boolea
 export async function execute(input: OrderRequest[], options: Options = {}) {
   const requests = structuredClone(input);
   const live = checkOptions(options);
-  if (requests.length < 1 || requests.length > 2) throw Error("Expected one or two orders");
+  if (requests.length < 1 || requests.length > 2) throw new UserError("Expected one or two orders");
   const identities = live ? requests.map((r) => credentials(r.venue)) : [];
   const plans = await Promise.all(
     requests.map(async (request) => {
       const last = request.bars.at(-1);
-      if (!last) throw Error("No completed bar");
+      if (!last) throw new UserError("No completed bar");
       const rules = await fetchRules(request.venue, request.asset, last.close);
       return planOrder(request, rules);
     }),
@@ -213,11 +219,11 @@ export async function cancelOwned(id: string, options: Options = {}) {
         .prepare("SELECT * FROM orders WHERE id=? AND status IN ('open','cancel_pending')")
         .get(id);
       if (!row?.exchange_id || !venues.includes(row.venue as Venue))
-        throw Error("No cancellable owned order");
+        throw new UserError("No cancellable owned order");
       const venue = row.venue as Venue;
       const identity = live ? credentials(venue) : undefined;
       if (identity) {
-        if (identity.owner !== row.owner) throw Error("Credential mismatch");
+        if (identity.owner !== row.owner) throw new UserError("Credential mismatch");
         db.prepare("UPDATE orders SET status='cancel_pending' WHERE id=?").run(id);
       }
       return {

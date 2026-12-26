@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
-import { sdk, type Venue } from "./clients.js";
+import { sdk } from "./clients.js";
+import { UserError } from "./errors.js";
 import type { Plan } from "./orders.js";
+import type { Venue } from "./venues.js";
 
 export function credentials(venue: Venue) {
   function required(field: string) {
     const value = process.env[`${venue.toUpperCase()}_${field}`];
-    if (!value?.trim()) throw Error("Missing environment credentials");
+    if (!value?.trim()) throw new UserError("Missing environment credentials");
     return value;
   }
   const auth =
@@ -26,9 +28,11 @@ export function credentials(venue: Venue) {
 }
 type Identity = ReturnType<typeof credentials>;
 function accepted(value: unknown, filled = false) {
-  if (typeof value !== "string" && !Number.isSafeInteger(value)) throw Error("Missing order ID");
+  if (typeof value !== "string" && !Number.isSafeInteger(value))
+    throw new UserError("Missing order ID");
   const orderId = String(value);
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(orderId) || orderId === "0") throw Error("Invalid order ID");
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(orderId) || orderId === "0")
+    throw new UserError("Invalid order ID");
   return { orderId, status: filled ? "filled" : "open" } as const;
 }
 export async function submit(
@@ -141,7 +145,7 @@ export async function submit(
       break;
     }
   }
-  throw Error("Placement unconfirmed");
+  throw new UserError("Placement unconfirmed");
 }
 
 // A cancel acknowledgement alone may still be pending at the matching engine.

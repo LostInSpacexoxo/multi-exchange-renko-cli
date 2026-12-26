@@ -1,4 +1,5 @@
 import { Decimal } from "decimal.js";
+import { UserError } from "./errors.js";
 
 export type Settings =
   | { kind: "fixed" | "percent"; size: number; reversal?: number }
@@ -49,7 +50,7 @@ export function normalize(points: Point[]) {
         !Number.isFinite(p.price) ||
         p.price <= 0
       )
-        throw Error("Invalid price or timestamp");
+        throw new UserError("Invalid price or timestamp");
       if (seen.has(p.id)) return false;
       seen.add(p.id);
       return true;
@@ -108,10 +109,10 @@ export function buildBars(points: Point[], settings: Settings, prior?: State) {
     reversal < 1 ||
     (kind === "atr" && (!Number.isSafeInteger(period) || period < 1 || period > 10000))
   )
-    throw Error("Invalid chart settings");
+    throw new UserError("Invalid chart settings");
   const config = JSON.stringify([kind, size, reversal, period]);
   const state: State = prior ? structuredClone(prior) : { config, ranges: [], run: 0 };
-  if (state.config !== config) throw Error("State configuration mismatch");
+  if (state.config !== config) throw new UserError("State configuration mismatch");
   const bars: Bar[] = [];
   for (const p of normalize(points)) {
     if (
@@ -133,7 +134,7 @@ export function buildBars(points: Point[], settings: Settings, prior?: State) {
         low = p.low ?? p.price,
         prev = state.previous ?? p.price;
       if (!(high >= p.price && low <= p.price && low > 0 && Number.isFinite(high)))
-        throw Error("Invalid candle range");
+        throw new UserError("Invalid candle range");
       const ready = state.ranges.length === period;
       if (ready)
         unit = Decimal.sum(...state.ranges)
@@ -157,7 +158,7 @@ export function buildBars(points: Point[], settings: Settings, prior?: State) {
       if (delta.abs().lt(step.mul(distance))) break;
       const change = direction === "up" ? step : step.neg();
       const close = change.mul(distance).plus(anchor).toNumber();
-      if (close === anchor || bars.length >= 100000) throw Error("Increase brick size");
+      if (close === anchor || bars.length >= 100000) throw new UserError("Increase brick size");
       state.run = turn ? 1 : state.run + 1;
       state.direction = direction;
       state.anchor = close;

@@ -31,5 +31,3 @@ export const sdk = {
   kucoin: (a?: Auth) => new Kucoin({ ...a, apiPassphrase: a?.apiPass }, network),
   okx: (a?: Auth) => new Okx(a, network),
 };
-export type Venue = keyof typeof sdk;
-export const venues = Object.freeze(Object.keys(sdk) as Venue[]);

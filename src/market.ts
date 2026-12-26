@@ -1,11 +1,13 @@
 import { Decimal } from "decimal.js";
 import { normalize, type Point } from "./bars.js";
-import { sdk, type Venue, venues } from "./clients.js";
+import { sdk } from "./clients.js";
+import { UserError } from "./errors.js";
+import { type Venue, venues } from "./venues.js";
 
 export type Source = "candles" | "trades";
 export function symbolFor(venue: Venue, input: string) {
   const match = /^([A-Z0-9]{1,14}?)(?:[-/_]?(?:USD[TC]?))?$/.exec(input.toUpperCase());
-  if (!match || !venues.includes(venue)) throw Error("Expected base asset or dollar pair");
+  if (!match || !venues.includes(venue)) throw new UserError("Expected base asset or dollar pair");
   const base = match[1] === "XBT" ? "BTC" : match[1];
   switch (venue) {
     case "hyperliquid":
@@ -26,7 +28,7 @@ export function symbolFor(venue: Venue, input: string) {
   }
 }
 function trade(id: unknown, time: number, price: unknown): Point {
-  if (id == null) throw Error("Missing trade ID");
+  if (id == null) throw new UserError("Missing trade ID");
   return { id: String(id), time: Math.trunc(time), price: Number(price) };
 }
 function candle(start: number, price: unknown, high: unknown, low: unknown): Point {
@@ -176,7 +178,7 @@ export interface Rules {
 }
 function precision(places: unknown) {
   const n = Number(places);
-  if (!Number.isInteger(n) || n < 0 || n > 18) throw Error("Missing market precision");
+  if (!Number.isInteger(n) || n < 0 || n > 18) throw new UserError("Missing market precision");
   return new Decimal(10).pow(-n).toFixed();
 }
 export async function fetchRules(venue: Venue, input: string, price: number): Promise<Rules> {
@@ -186,7 +188,8 @@ export async function fetchRules(venue: Venue, input: string, price: number): Pr
       const f = (await sdk.binance().getExchangeInfo({ symbol })).symbols[0].filters;
       const pf = f.find((x) => x.filterType === "PRICE_FILTER"),
         lf = f.find((x) => x.filterType === "LOT_SIZE");
-      if (!pf || !lf || !("tickSize" in pf) || !("stepSize" in lf)) throw Error("Missing filters");
+      if (!pf || !lf || !("tickSize" in pf) || !("stepSize" in lf))
+        throw new UserError("Missing filters");
       return { tick: String(pf.tickSize), lot: String(lf.stepSize) };
     }
     case "bybit": {
@@ -223,7 +226,7 @@ export async function fetchRules(venue: Venue, input: string, price: number): Pr
     }
     case "hyperliquid": {
       const f = (await sdk.hyperliquid().getPerpMetadata()).universe.find((x) => x.name === symbol);
-      if (!f) throw Error("Missing perp");
+      if (!f) throw new UserError("Missing perp");
       return {
         tick: precision(Math.max(0, Math.min(6 - f.szDecimals, 4 - new Decimal(price).e))),
         lot: precision(f.szDecimals),
